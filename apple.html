@@ -1,0 +1,257 @@
+
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Catch The Apples — Single-file Game</title>
+  <style>
+    :root{ --bg:#0f172a; --panel:#0b1220; --accent:#f97316; --muted:#94a3b8 }
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#071024 0%, #071b2a 100%);color:#e6eef8}
+    .wrap{width:min(760px,95vw);padding:18px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{font-size:18px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{background:var(--panel);border:1px solid rgba(255,255,255,0.04);color:var(--accent);padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.secondary{color:var(--muted);background:transparent;border:1px solid rgba(255,255,255,0.03)}
+    .hud{display:flex;gap:12px;align-items:center}
+    .hud span{font-size:14px;color:var(--muted)}
+    canvas{display:block;background:linear-gradient(180deg,#082033,#052232);border-radius:8px;width:100%;height:420px}
+    footer{margin-top:10px;font-size:13px;color:var(--muted)}
+    .center{display:flex;align-items:center;gap:8px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Catch The Apples 🍎</h1>
+      <div class="controls">
+        <div class="hud">
+          <span id="score">Score: 0</span>
+          <span id="lives">Lives: 3</span>
+          <span id="level">Level: 1</span>
+        </div>
+        <button id="startBtn">Start</button>
+        <button id="pauseBtn" class="secondary">Pause</button>
+        <button id="resetBtn" class="secondary">Restart</button>
+      </div>
+    </header>
+
+    <canvas id="gameCanvas" width="800" height="420"></canvas>
+
+    <footer>
+      Controls: Left / Right arrows, A / D, or move mouse. Catch apples, avoid missing 3 times. Upload this file to GitHub as-is.
+    </footer>
+  </div>
+
+  <script>
+    // Basic game variables
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const levelEl = document.getElementById('level');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    let width = canvas.width;
+    let height = canvas.height;
+
+    function resizeCanvas() {
+      // Keep canvas pixel size fixed but scale CSS for responsiveness
+      const rect = canvas.getBoundingClientRect();
+      canvas.style.height = Math.min(420, window.innerHeight * 0.6) + 'px';
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Player (basket)
+    const player = {
+      x: width / 2,
+      y: height - 40,
+      w: 120,
+      h: 24,
+      speed: 8
+    };
+
+    // Game state
+    let apples = [];
+    let spawnTimer = 0;
+    let spawnInterval = 90; // frames
+    let gravity = 2.2;
+    let running = false;
+    let paused = false;
+    let score = 0;
+    let lives = 3;
+    let level = 1;
+    let frame = 0;
+
+    function rand(min, max){ return Math.random() * (max - min) + min }
+
+    function spawnApple(){
+      const size = rand(18, 32);
+      apples.push({
+        x: rand(size, width - size),
+        y: -size,
+        vy: rand(1.2, 2.2) + (level - 1) * 0.4,
+        size: size,
+        wobble: Math.random() * Math.PI * 2
+      });
+    }
+
+    function update(){
+      if(!running || paused) return;
+      frame++;
+      spawnTimer++;
+      if(spawnTimer >= spawnInterval){
+        spawnTimer = 0;
+        spawnApple();
+      }
+
+      // increase difficulty slowly
+      if(frame % 1200 === 0){ level++; spawnInterval = Math.max(30, spawnInterval - 8) }
+
+      // update apples
+      for(let i = apples.length - 1; i >= 0; i--){
+        const a = apples[i];
+        a.vy += gravity * 0.01; // small gravity increment
+        a.y += a.vy;
+        a.x += Math.sin(a.wobble + frame * 0.02) * 0.6;
+
+        // collision with basket
+        if(a.y + a.size > player.y && a.x > player.x - player.w/2 && a.x < player.x + player.w/2){
+          score += Math.round(10 + a.size/3);
+          apples.splice(i,1);
+          continue;
+        }
+
+        // missed
+        if(a.y - a.size > height){
+          apples.splice(i,1);
+          lives -= 1;
+          if(lives <= 0) { running = false; }
+        }
+      }
+
+      // update HUD
+      scoreEl.textContent = 'Score: ' + score;
+      livesEl.textContent = 'Lives: ' + lives;
+      levelEl.textContent = 'Level: ' + level;
+    }
+
+    function draw(){
+      // background
+      ctx.clearRect(0,0,width,height);
+      // sky gradient
+      const g = ctx.createLinearGradient(0,0,0,height);
+      g.addColorStop(0, '#072233');
+      g.addColorStop(1, '#04212a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,width,height);
+
+      // draw apples
+      for(const a of apples){
+        // shadow
+        ctx.beginPath();
+        ctx.ellipse(a.x, a.y + a.size*0.6, a.size*0.7, a.size*0.25, 0, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fill();
+
+        // apple body
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.size/2, 0, Math.PI*2);
+        ctx.fillStyle = '#ef4444'; ctx.fill();
+        // highlight
+        ctx.beginPath();
+        ctx.ellipse(a.x - a.size*0.15, a.y - a.size*0.18, a.size*0.12, a.size*0.18, -0.4, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+        // stem
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y - a.size*0.35);
+        ctx.lineTo(a.x + a.size*0.06, a.y - a.size*0.55);
+        ctx.strokeStyle = '#6b4226'; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      // draw basket
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      ctx.fillStyle = '#8b5e3c';
+      ctx.beginPath();
+      ctx.rect(-player.w/2, 0, player.w, player.h);
+      ctx.fill();
+      // rim
+      ctx.fillStyle = '#5b3c2a';
+      ctx.fillRect(-player.w/2, -8, player.w, 8);
+      ctx.restore();
+
+      // HUD top-left
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(10,10,140,36);
+
+      if(!running){
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(0,0,width,height);
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '24px system-ui, Arial';
+        ctx.fillText(lives <= 0 ? 'Game Over' : 'Paused / Not Started', width/2, height/2 - 20);
+        ctx.font = '16px system-ui, Arial';
+        ctx.fillText('Score: ' + score, width/2, height/2 + 12);
+      }
+    }
+
+    // main loop
+    function loop(){
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    // controls
+    const keys = {};
+    window.addEventListener('keydown', e => { keys[e.key] = true; if(['ArrowLeft','ArrowRight','a','A','d','D'].includes(e.key)) e.preventDefault(); });
+    window.addEventListener('keyup', e => { keys[e.key] = false });
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      const ratio = canvas.width / rect.width;
+      const x = (e.clientX - rect.left) * ratio;
+      player.x = Math.max(player.w/2, Math.min(width - player.w/2, x));
+    });
+
+    function handleInput(){
+      if(!running || paused) return;
+      if(keys['ArrowLeft'] || keys['a'] || keys['A']) player.x -= player.speed;
+      if(keys['ArrowRight'] || keys['d'] || keys['D']) player.x += player.speed;
+      player.x = Math.max(player.w/2, Math.min(width - player.w/2, player.x));
+      setTimeout(handleInput, 16);
+    }
+
+    // Buttons
+    startBtn.addEventListener('click', ()=>{
+      if(lives<=0){ resetGame(); }
+      running = true; paused = false; startBtn.textContent = 'Resume';
+    });
+    pauseBtn.addEventListener('click', ()=>{ paused = !paused; pauseBtn.textContent = paused ? 'Unpause' : 'Pause'; });
+    resetBtn.addEventListener('click', ()=>{ resetGame(); running = true; paused = false; startBtn.textContent = 'Resume' });
+
+    function resetGame(){
+      apples = []; spawnTimer = 0; spawnInterval = 90; gravity = 2.2;
+      running = false; paused = false; score = 0; lives = 3; level = 1; frame = 0;
+      player.x = width/2;
+      scoreEl.textContent = 'Score: ' + score; livesEl.textContent = 'Lives: ' + lives; levelEl.textContent = 'Level: ' + level;
+    }
+
+    // ensure game scales to canvas pixel size
+    function init(){
+      resetGame();
+      loop();
+      handleInput();
+    }
+
+    // start
+    init();
+  </script>
+</body>
+</html>
